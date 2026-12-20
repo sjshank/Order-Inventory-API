@@ -1,0 +1,15 @@
+node_modules/
+dist/
+npm-debug.log
+.env
+.env.local
+.env.development
+.env.production
+coverage/
+logs/
+logs/*.log
+*.log
+.DS_Store
+*.tsbuildinfo
+.eslintcache
+.prettiercache

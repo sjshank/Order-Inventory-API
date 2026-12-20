@@ -1,0 +1,69 @@
+{
+  "name": "order-inventory-api",
+  "version": "1.0.0",
+  "description": "Orders & Inventory REST API (Node.js + Express 5)",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky"
+  },
+  "_scriptsDocumentation": {
+    "dev": "Starts the TypeScript server in watch mode for local development.",
+    "build": "Compiles the TypeScript project according to tsconfig.json.",
+    "start": "Runs the compiled server entry point from dist/server.js.",
+    "typecheck": "Checks TypeScript types without emitting compiled files.",
+    "lint": "Runs ESLint across the project.",
+    "lint:fix": "Runs ESLint across the project and applies fixes automatically.",
+    "format": "Formats project files with Prettier.",
+    "format:check": "Checks project files for Prettier formatting without modifying them.",
+    "prepare": "Installs and configures Husky Git hooks."
+  },
+  "lint-staged": {
+    "*.ts": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  },
+  "keywords": [],
+  "author": "",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.30.1",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.30.1",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "dev": "tsx watch src/server.ts",
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}
