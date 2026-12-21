@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Reject commit messages that carry the personal work-email co-author trailer.
+if grep -qiE '^Co-authored-by:.*saurabh\.shankariya@nbcuni\.com' "$1"; then
+  echo "commit-msg: remove the 'Co-authored-by' line for saurabh.shankariya@nbcuni.com" >&2
+  exit 1
+fi
