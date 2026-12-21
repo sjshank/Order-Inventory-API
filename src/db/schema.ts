@@ -1,0 +1,139 @@
+// This file defines the database schema for the order-inventory API
+// how is the schema structured and what each part represents. design it
+// The schema is structured with separate tables for users, products, inventory items, orders, and order items.
+// Each table has a primary key, relevant columns, and constraints to ensure data integrity.
+// Enums are used for fixed sets of values, such as order status.
+// Audit columns are included in each table to track creation, updates, and versioning. They help maintain a history of changes and support concurrency control.
+
+import { sql } from 'drizzle-orm';
+import {
+  check,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  timestamp,
+  unique,
+  uuid,
+  varchar,
+} from 'drizzle-orm/pg-core';
+
+// The primaryId function generates a UUIDv7 primary key column for tables. It ensures that the primary key is time-ordered and index-friendly.
+
+const primaryId = () =>
+  uuid('id')
+    .primaryKey()
+    .default(sql`uuidv7()`);
+
+// The auditColumns function generates standard auditing columns for tables, including createdAt, updatedAt, and version.
+const auditColumns = () => ({
+  // Standard auditing columns for tracking creation, updates, and versioning.
+  // createdAt stores the timestamp when the record was created.
+  // updatedAt stores the timestamp when the record was last updated.
+  // version stores the version number of the record, useful for optimistic concurrency control.
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+  version: integer('version').notNull().default(1),
+});
+
+// Enum for order status values. It defines the possible states an order can be in.
+// pgEnum ? It is used to define PostgreSQL enum types, which are useful for storing a fixed set of values efficiently.
+export const orderStatus = pgEnum('order_status', ['pending', 'paid', 'cancelled']);
+
+// Users table definition. It stores information about the users of the system.
+// pgTable ? It is used to define PostgreSQL tables with columns and constraints.
+export const users = pgTable('users', {
+  id: primaryId(),
+  // varchar column for storing the user's email address. It has a maximum length of 255 characters and must be unique.
+  email: varchar('email', { length: 255 }).notNull().unique(),
+  ...auditColumns(),
+});
+
+// Products table definition. It stores information about the products available in the system.
+// pgTable ? It is used to define PostgreSQL tables with columns and constraints.
+export const products = pgTable(
+  'products',
+  {
+    id: primaryId(),
+    // varchar column for storing the product's SKU. It has a maximum length of 64 characters and must be unique.
+    sku: varchar('sku', { length: 64 }).notNull().unique(),
+    name: varchar('name', { length: 255 }).notNull(),
+    // Integer price in cents to avoid floating point issues.
+    priceCents: integer('price_cents').notNull(),
+    ...auditColumns(),
+  },
+  // Check constraint to ensure that the product price is non-negative.
+  // sql ? It is used to write raw SQL expressions for defining constraints, such as the check constraint below.
+  // products_price_nonneg ? It is the name of the check constraint that ensures the product price is non-negative.
+  (t) => [check('products_price_nonneg', sql`${t.priceCents} >= 0`)],
+);
+
+export const inventoryItems = pgTable(
+  'inventory_items',
+  {
+    // UUID column for storing the associated product ID. It is the primary key for this table and references the products table.
+    // primaryKey ? It indicates that this column is the primary key for the table.
+    // notNull ? It ensures that the column cannot have null values.
+    // references ? It defines a foreign key relationship with the products table, with a restrict action on delete.
+    productId: uuid('product_id')
+      .primaryKey()
+      .notNull()
+      .references(() => products.id, { onDelete: 'restrict' }),
+    quantityOnHand: integer('quantity_on_hand').notNull(),
+    ...auditColumns(),
+  },
+  // Check constraint to ensure that the inventory quantity is non-negative.
+  // sql ? It is used to write raw SQL expressions for defining constraints, such as the check constraint below.
+  // inventory_qty_nonneg ? It is the name of the check constraint that ensures the inventory quantity is non-negative.
+  (t) => [check('inventory_qty_nonneg', sql`${t.quantityOnHand} >= 0`)],
+);
+
+export const orders = pgTable(
+  'orders',
+  {
+    id: primaryId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    status: orderStatus('status').notNull().default('pending'),
+    totalCents: integer('total_cents').notNull(),
+    ...auditColumns(),
+  },
+  // Check constraint to ensure that the order total is non-negative.
+  (t) => [
+    check('orders_total_nonneg', sql`${t.totalCents} >= 0`),
+    // Index to optimize queries filtering by user ID and creation date.
+    // The index is defined below to improve query performance for common queries filtering by user ID and creation date.
+    index('orders_user_created_idx').on(t.userId, t.createdAt),
+  ],
+);
+
+// Table to store individual items within an order, including quantity and unit price.
+export const orderItems = pgTable(
+  'order_items',
+  {
+    id: primaryId(),
+    // Foreign key to the orders table, indicating which order this item belongs to.
+    orderId: uuid('order_id')
+      .notNull()
+      // Cascade delete ensures that when an order is deleted, its associated order items are also deleted.
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    productId: uuid('product_id')
+      .notNull()
+      // Restrict delete ensures that a product cannot be deleted if it is referenced by any order items.
+      .references(() => products.id, { onDelete: 'restrict' }),
+    quantity: integer('quantity').notNull(),
+    unitPriceCents: integer('unit_price_cents').notNull(),
+  },
+  (t) => [
+    // Check constraint to ensure that the order item quantity is positive.
+    check('order_items_qty_positive', sql`${t.quantity} > 0`),
+    // Check constraint to ensure that the order item unit price is non-negative.
+    check('order_items_unit_price_nonneg', sql`${t.unitPriceCents} >= 0`),
+    // Unique constraint to ensure that each order has only one entry per product.
+    unique('order_items_order_product_uq').on(t.orderId, t.productId),
+  ],
+);

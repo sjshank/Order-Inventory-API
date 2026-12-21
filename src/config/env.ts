@@ -11,7 +11,7 @@ const envScheme = z
     // The port on which the application will listen for incoming requests
     // Must be an integer between 1 and 65535, defaults to 3000 if not specified.
     // Coerces the value to a number if it's a string and validates it against the specified constraints.
-    PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    PORT: z.coerce.number().int().positive().min(1).max(65535).default(3000),
     // The URL for the PostgreSQL database connection
     // Must be a valid URL with the protocol 'postgres' or 'postgresql'.
     DATABASE_URL: z.url({
