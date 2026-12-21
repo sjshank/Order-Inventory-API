@@ -24,4 +24,5 @@ pool.on('error', (err) => {
   logger.error({ err }, 'Unexpected error on idle client');
 });
 
+// Initialize Drizzle ORM client with the PostgreSQL connection pool and schema
 export const db = drizzle(pool, { schema });

@@ -43,12 +43,16 @@ const auditColumns = () => ({
 // pgEnum ? It is used to define PostgreSQL enum types, which are useful for storing a fixed set of values efficiently.
 export const orderStatus = pgEnum('order_status', ['pending', 'paid', 'cancelled']);
 
+export const userRole = pgEnum('user_role', ['admin', 'customer']);
+
 // Users table definition. It stores information about the users of the system.
 // pgTable ? It is used to define PostgreSQL tables with columns and constraints.
 export const users = pgTable('users', {
   id: primaryId(),
   // varchar column for storing the user's email address. It has a maximum length of 255 characters and must be unique.
   email: varchar('email', { length: 255 }).notNull().unique(),
+  role: userRole('role').notNull().default('customer'),
+  passwordHash: varchar('password_hash', { length: 255 }).notNull(),
   ...auditColumns(),
 });
 
@@ -135,5 +139,30 @@ export const orderItems = pgTable(
     check('order_items_unit_price_nonneg', sql`${t.unitPriceCents} >= 0`),
     // Unique constraint to ensure that each order has only one entry per product.
     unique('order_items_order_product_uq').on(t.orderId, t.productId),
+  ],
+);
+
+// Table to store refresh tokens for users, including their expiration and revocation status.
+// why are we storing refresh tokens in the database: Storing refresh tokens allows the server to manage token revocation and expiration, enhancing security.
+// what if we don't store refresh tokens in the database: We would lose the ability to revoke tokens individually or in groups, reducing security control.
+export const refreshTokens = pgTable(
+  'refresh_tokens',
+  {
+    id: primaryId(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    // why we need familyId: It allows grouping refresh tokens into families, which can be useful for revoking all tokens in a family at once.
+    // does it really require a family ID for each token? It depends on whether you want to support revoking tokens in groups.
+    familyId: uuid('family_id').notNull(),
+    // The token itself, stored as a hash for security reasons.
+    token: varchar('token_hash', { length: 64 }).notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('refresh_tokens_family_idx').on(t.familyId),
+    index('refresh_tokens_user_idx').on(t.userId),
   ],
 );
