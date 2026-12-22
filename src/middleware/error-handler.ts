@@ -6,7 +6,7 @@ export const notFoundHandler: RequestHandler = (req, _res, next) => {
   next(
     new AppError(
       404,
-      'Not Found',
+      'NOT_FOUND',
       `The requested resource ${req.method} : ${req.path} could not be found.`,
     ),
   );

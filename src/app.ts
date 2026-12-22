@@ -3,14 +3,28 @@ import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { httpLogger } from './middleware/http-logger.js';
 import cookieParser from 'cookie-parser';
 import { authRouter } from './modules/auth/auth.routes.js';
+import cors from 'cors';
+import { env } from './config/env.js';
+import { rateLimit } from 'express-rate-limit';
+import { AppError } from './errors/app-error.js';
+import { logger } from './lib/logger.js';
+import helmet from 'helmet';
 
 // create an Express application instance
 export const createApp = () => {
   // Initialize the Express application instance
   const app = express();
-  // Disable the 'X-Powered-By' header for security reasons
-  // This helps to prevent attackers from knowing that the application is running on Express.
-  app.disable('x-powered-by');
+  // Trust the first proxy hop (load balancer) so req.ip is the real client IP.
+  // Rate limits are keyed by req.ip, so without this every client shares the proxy's bucket.
+  app.set('trust proxy', 1);
+  // Apply security-related HTTP headers using Helmet middleware
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' }, // it won't block cross-origin requests handled by CORS
+      hidePoweredBy: true, // Hide the X-Powered-By header to prevent revealing the server technology
+      referrerPolicy: { policy: 'no-referrer' }, // Do not send the Referer header with requests
+    }),
+  ); // Add security-related HTTP headers using Helmet
   // Add HTTP request logging middleware
   app.use(httpLogger);
   // It parses the cookies attached to the client request object and makes them available under req.cookies.
@@ -19,9 +33,43 @@ export const createApp = () => {
   // Parse incoming JSON requests and make the parsed data available in req.body
   app.use(
     express.json({
+      strict: true, // Enable strict JSON parsing to reject invalid JSON
       limit: '100kb', // Set the maximum request body size to 100kb
+      type: 'application/json', // Only parse requests with Content-Type 'application/json'
     }),
   );
+  // Add CORS middleware to handle cross-origin requests
+  // Configure CORS options based on the environment variables
+  app.use(
+    cors({
+      origin: env.CORS_ORIGIN, // exact origins, never '*' with credentials
+      credentials: true, // needed for the refresh cookie and Authorization header
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'], // allowed HTTP methods. Why not 'OPTIONS'? Because CORS preflight requests are handled automatically by the cors middleware.
+      allowedHeaders: ['Content-Type', 'Authorization'], // allowed HTTP headers in CORS requests
+      maxAge: 900, // cache preflight results for 10 minutes
+    }),
+  );
+
+  // Add rate limiting middleware to limit the number of requests from each IP address within a specified time window.
+  // globally applies rate limiting to all incoming requests
+  app.use(
+    rateLimit({
+      windowMs: 60_000, // 1 minute
+      limit: 100, // Limit each IP to 100 requests per windowMs
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      skip: (req) => {
+        // Skip rate limiting for health check endpoint
+        return req.path.startsWith('/health');
+      },
+      handler: (_req, _res, next) => {
+        next(new AppError(429, 'TOO_MANY_REQUESTS', 'Too many requests, please slow down.'));
+      },
+      logger: logger,
+      retryAfter: 30, // Retry after 30 seconds
+    }),
+  );
+
   // Mount the authentication router at the '/auth' path
   app.use('/auth', authRouter);
   // Define a simple health check endpoint to verify that the application is running correctly
