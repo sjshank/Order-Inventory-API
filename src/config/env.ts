@@ -43,6 +43,20 @@ const envScheme = z.object({
   JWT_EXPIRES_IN: z.coerce.number().int().min(600).max(900).default(900),
   // Refresh token lifetime in days.
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(14),
+  // Allowed browser origins for CORS, as a comma-separated list (e.g. "https://app.example.com,http://localhost:5173").
+  // Env vars are strings, so the value is split into an array and each entry must be a valid http(s) URL.
+  CORS_ORIGIN: z
+    .string()
+    .min(1)
+    // Split the comma-separated list into an array of origins, trim whitespace, and remove empty entries.
+    .transform((value) =>
+      value
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    )
+    // Validate that each origin is a valid URL with the http or https protocol.
+    .pipe(z.array(z.url({ protocol: /^https?$/ }))),
 });
 
 // Export the inferred type for the environment variables

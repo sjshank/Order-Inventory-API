@@ -1,8 +1,9 @@
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { logger } from '../../lib/logger.js';
 import { Router } from 'express';
 import { AppError } from '../../errors/app-error.js';
 import { authenticate, getAuthUser } from '../../middleware/authenticate.js';
+import { verifyOrigin } from '../../middleware/verify-origin.js';
 import {
   loginController,
   logoutController,
@@ -43,7 +44,7 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
 });
 
 // State-changing operation, so it uses POST rather than GET.
-authRouter.post('/logout', async (req, res) => {
+authRouter.post('/logout', verifyOrigin, async (req, res) => {
   if (!(req.cookies as Record<string, unknown> | undefined)?.[REFRESH_COOKIE]) {
     throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh is expired or invalid');
   }
@@ -55,7 +56,7 @@ authRouter.post('/logout', async (req, res) => {
 // We need to refresh the access token when it has expired or is about to expire.
 // The client can call this endpoint to obtain a new access token using the refresh token stored in the HTTP-only cookie.
 // Rotates the refresh token, so it uses POST rather than GET.
-authRouter.post('/refresh', async (req, res) => {
+authRouter.post('/refresh', verifyOrigin, async (req, res) => {
   await refreshController(req, res);
 });
 

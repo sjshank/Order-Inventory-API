@@ -9,13 +9,16 @@ export const REFRESH_COOKIE = 'refresh_token';
 const REFRESH_PATH = '/auth';
 const REFRESH_MAX_AGE_MS = env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000; // Convert refresh token TTL from days to milliseconds.
 
-const loginBody = z.object({
-  email: z
-    .email()
-    .max(255)
-    .transform((val) => val.toLowerCase()),
-  password: z.string().min(4).max(128),
-});
+// .strict() rejects unknown fields, so extra properties in the body are not silently accepted.
+const loginBody = z
+  .object({
+    email: z
+      .email()
+      .max(255)
+      .transform((val) => val.toLowerCase()),
+    password: z.string().min(4).max(128),
+  })
+  .strict();
 
 // what happends if someone disables cookies in their browser? The refresh token cookie won't be set, and the user won't be able to refresh their session automatically.
 // In such cases, the client application should handle the absence of the refresh token and prompt the user to log in again.
