@@ -81,6 +81,9 @@ export const refreshController = async (req: Request, res: Response) => {
 
 export const logoutController = async (req: Request, res: Response) => {
   const raw: unknown = (req.cookies as Record<string, unknown> | undefined)?.[REFRESH_COOKIE];
+  if (!(req.cookies as Record<string, unknown> | undefined)?.[REFRESH_COOKIE]) {
+    throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh is expired or invalid');
+  }
   if (typeof raw === 'string') {
     // Clear the refresh token cookie by setting it to an empty value and expiring it immediately
     await logout(raw);

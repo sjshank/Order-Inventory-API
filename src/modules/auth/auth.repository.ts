@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { refreshTokens } from '../../db/schema.js';
-import type { AuthRepository } from './types.js';
+import type { AuthRepository } from './model.js';
 
 export const authRepository: AuthRepository = {
   // Finds a user by their email address in the database. Returns the user record if found, otherwise null.
