@@ -9,6 +9,9 @@ import { rateLimit } from 'express-rate-limit';
 import { AppError } from './errors/app-error.js';
 import { logger } from './lib/logger.js';
 import helmet from 'helmet';
+import ordersRouter from './modules/orders/orders.routes.js';
+import productsRouter from './modules/products/products.routes.js';
+import inventoryRouter from './modules/inventory/inventory.routes.js';
 
 // create an Express application instance
 export const createApp = () => {
@@ -23,6 +26,7 @@ export const createApp = () => {
       crossOriginResourcePolicy: { policy: 'cross-origin' }, // it won't block cross-origin requests handled by CORS
       hidePoweredBy: true, // Hide the X-Powered-By header to prevent revealing the server technology
       referrerPolicy: { policy: 'no-referrer' }, // Do not send the Referer header with requests
+      xFrameOptions: { action: 'deny' }, // Prevent the page from being displayed in an iframe
     }),
   ); // Add security-related HTTP headers using Helmet
   // Add HTTP request logging middleware
@@ -72,6 +76,9 @@ export const createApp = () => {
 
   // Mount the authentication router at the '/auth' path
   app.use('/auth', authRouter);
+  app.use('/orders', ordersRouter);
+  app.use('/products', productsRouter);
+  app.use('/inventory', inventoryRouter);
   // Define a simple health check endpoint to verify that the application is running correctly
   app.get('/health/live', (_req, res) => {
     res.status(200).json({ status: 'ok' });

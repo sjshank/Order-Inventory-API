@@ -10,8 +10,10 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   timestamp,
   unique,
   uuid,
@@ -164,5 +166,63 @@ export const refreshTokens = pgTable(
   (t) => [
     index('refresh_tokens_family_idx').on(t.familyId),
     index('refresh_tokens_user_idx').on(t.userId),
+  ],
+);
+
+// why do we need this table?
+// This table ensures that repeated requests with the same idempotency key are handled idempotently, preventing duplicate processing of the same request.
+// what we are storing & why ?
+// We are storing the user ID, idempotency key, request hash, request status, response body, creation timestamp, and expiration timestamp.
+// This information allows us to determine if a request with the same key has already been processed and to return the appropriate response without reprocessing the request.
+// does it really require a separate table for idempotency keys?
+// It depends on whether you want to persist idempotency information across server restarts and ensure consistent handling of repeated requests.
+export const idempotencyKeys = pgTable(
+  'idempotency_keys',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      // Cascade delete ensures that when a user is deleted, their associated idempotency keys are also deleted.
+      .references(() => users.id, { onDelete: 'cascade' }),
+    key: varchar('key', { length: 255 }).notNull(),
+    // Hash of the request payload to ensure idempotency for identical requests.
+    requestHash: varchar('request_hash', { length: 64 }).notNull(),
+    // Status of the request (e.g., pending, completed, failed).
+    requestStatus: integer('request_status').notNull(),
+    // The response body of the request, stored as JSON for flexibility.
+    // are we going to store huge response bodies? Consider the size and performance implications of storing large JSON objects in the database.
+    // Consider compressing or truncating large response bodies if necessary to optimize storage and performance.
+    responseBody: jsonb('response_body'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    // Composite primary key ensures uniqueness of idempotency keys per user.
+    primaryKey({ columns: [t.userId, t.key] }),
+    // Index on the expiration timestamp to efficiently query and clean up expired idempotency keys.
+    index('idempotency_keys_expires_idx').on(t.expiresAt),
+  ],
+);
+
+// why do we need an outbox events table?
+// The outbox pattern is used to reliably publish events that correspond to changes in the database.
+// By storing events in a dedicated table, we can ensure that events are not lost and can be processed asynchronously.
+// The index on createdAt with a condition on publishedAt being NULL helps efficiently query unpublished events for processing.
+// what events should be stored in the outbox table?
+// Typically, these are domain events that represent significant changes in the system, such as order created, order updated, inventory adjusted, etc.
+export const outboxEvents = pgTable(
+  'outbox_events',
+  {
+    id: primaryId(),
+    aggregateId: uuid('aggregate_id').notNull(),
+    aggregateType: varchar('aggregate_type', { length: 64 }).notNull(),
+    eventType: varchar('event_type', { length: 128 }).notNull(),
+    payload: jsonb('payload').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('outbox_events_aggregate_idx')
+      .on(t.createdAt)
+      .where(sql`${t.publishedAt} IS NULL`),
   ],
 );

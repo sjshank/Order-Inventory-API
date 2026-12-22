@@ -4,7 +4,7 @@ import { generateRefreshToken, hashRefreshToken, signAccessToken } from './token
 import { verifyPassword } from './password.js';
 import { randomUUID } from 'node:crypto';
 import { authRepository as authDrizzleRepo } from './auth.repository.js';
-import type { AuthRepository } from './types.js';
+import type { AuthRepository } from './model.js';
 
 // Time-to-live for refresh tokens in milliseconds.
 const REFRESH_TTL_MS = env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000; // Convert TTL from days to milliseconds.

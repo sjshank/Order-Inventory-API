@@ -4,12 +4,7 @@ import { Router } from 'express';
 import { AppError } from '../../errors/app-error.js';
 import { authenticate, getAuthUser } from '../../middleware/authenticate.js';
 import { verifyOrigin } from '../../middleware/verify-origin.js';
-import {
-  loginController,
-  logoutController,
-  REFRESH_COOKIE,
-  refreshController,
-} from './auth.controller.js';
+import { loginController, logoutController, refreshController } from './auth.controller.js';
 
 // Rate limiter for login requests to prevent brute-force attacks.
 // how it works: it tracks the number of login attempts from each IP address within the specified window (15 minutes).
@@ -39,26 +34,17 @@ export const authRouter = Router();
 // Handles the login request by validating the input, authenticating the user, and issuing tokens.
 // If the login is successful, it sets the refresh token as an HTTP-only cookie and returns the access token in the response body.
 // If the login fails due to validation errors or authentication issues, it returns an appropriate error response.
-authRouter.post('/login', loginLimiter, async (req, res) => {
-  await loginController(req, res);
-});
+authRouter.post('/login', loginLimiter, loginController);
 
 // State-changing operation, so it uses POST rather than GET.
-authRouter.post('/logout', verifyOrigin, async (req, res) => {
-  if (!(req.cookies as Record<string, unknown> | undefined)?.[REFRESH_COOKIE]) {
-    throw new AppError(401, 'INVALID_REFRESH_TOKEN', 'Refresh is expired or invalid');
-  }
-  await logoutController(req, res);
-});
+authRouter.post('/logout', verifyOrigin, logoutController);
 
 // Endpoint to refresh the access token using the refresh token stored in the HTTP-only cookie.
 // when do we need to refresh the access token?
 // We need to refresh the access token when it has expired or is about to expire.
 // The client can call this endpoint to obtain a new access token using the refresh token stored in the HTTP-only cookie.
 // Rotates the refresh token, so it uses POST rather than GET.
-authRouter.post('/refresh', verifyOrigin, async (req, res) => {
-  await refreshController(req, res);
-});
+authRouter.post('/refresh', verifyOrigin, refreshController);
 
 authRouter.get('/me', authenticate, (req, res) => {
   const auth = getAuthUser(req); // Assuming getAuthUser is a function that retrieves the authenticated user from the request object.
