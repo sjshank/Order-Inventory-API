@@ -187,7 +187,7 @@ export const idempotencyKeys = pgTable(
     // Hash of the request payload to ensure idempotency for identical requests.
     requestHash: varchar('request_hash', { length: 64 }).notNull(),
     // Status of the request (e.g., pending, completed, failed).
-    requestStatus: integer('request_status').notNull(),
+    requestStatus: integer('request_status'),
     // The response body of the request, stored as JSON for flexibility.
     // are we going to store huge response bodies? Consider the size and performance implications of storing large JSON objects in the database.
     // Consider compressing or truncating large response bodies if necessary to optimize storage and performance.
