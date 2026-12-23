@@ -12,6 +12,9 @@ import helmet from 'helmet';
 import ordersRouter from './modules/orders/orders.routes.js';
 import productsRouter from './modules/products/products.routes.js';
 import inventoryRouter from './modules/inventory/inventory.routes.js';
+import { deprecated } from './middleware/deprecated.js';
+import { API_V1 } from './lib/api-version.js';
+import { createDocsRouter } from './openapi/docs.router.js';
 
 // create an Express application instance
 export const createApp = () => {
@@ -74,15 +77,42 @@ export const createApp = () => {
     }),
   );
 
+  // old paths
+  app.use(
+    '/auth',
+    deprecated('/api/v1/auth', new Date('2026-12-23'), new Date('2027-06-30')),
+    authRouter,
+  );
+  app.use(
+    '/orders',
+    deprecated('/api/v1/orders', new Date('2026-12-23'), new Date('2027-06-30')),
+    ordersRouter,
+  );
+  app.use(
+    '/products',
+    deprecated('/api/v1/products', new Date('2026-12-23'), new Date('2027-06-30')),
+    productsRouter,
+  );
+  app.use(
+    '/inventory',
+    deprecated('/api/v1/inventory', new Date('2026-12-23'), new Date('2027-06-30')),
+    inventoryRouter,
+  );
+
   // Mount the authentication router at the '/auth' path
-  app.use('/auth', authRouter);
-  app.use('/orders', ordersRouter);
-  app.use('/products', productsRouter);
-  app.use('/inventory', inventoryRouter);
+  app.use(`${API_V1}/auth`, authRouter);
+  app.use(`${API_V1}/orders`, ordersRouter);
+  app.use(`${API_V1}/products`, productsRouter);
+  app.use(`${API_V1}/inventory`, inventoryRouter);
   // Define a simple health check endpoint to verify that the application is running correctly
   app.get('/health/live', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
+
+  // API docs are for non-production only. In production these paths fall through to the 404 handler.
+  if (env.NODE_ENV !== 'production') {
+    app.use(`${API_V1}/docs`, createDocsRouter());
+  }
 
   // Add middleware to handle requests to routes that do not exist and errors
   // Add the not found handler first, then the error handler

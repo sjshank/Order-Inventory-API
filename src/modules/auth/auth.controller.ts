@@ -1,16 +1,17 @@
 import type { Request, Response } from 'express';
 import { login, logout, refresh } from './auth.service.js';
 import { env } from '../../config/env.js';
+import { API_V1 } from '../../lib/api-version.js';
 import z from 'zod';
 import { AppError } from '../../errors/app-error.js';
 
 export const REFRESH_COOKIE = 'refresh_token';
 // Path for the refresh token cookie.
-const REFRESH_PATH = '/auth';
+const REFRESH_PATH = `${API_V1}/auth`;
 const REFRESH_MAX_AGE_MS = env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000; // Convert refresh token TTL from days to milliseconds.
 
 // .strict() rejects unknown fields, so extra properties in the body are not silently accepted.
-const loginBody = z
+export const loginBody = z
   .object({
     email: z
       .email()
@@ -18,7 +19,8 @@ const loginBody = z
       .transform((val) => val.toLowerCase()),
     password: z.string().min(4).max(128),
   })
-  .strict();
+  .strict()
+  .meta({ id: 'LoginRequest' });
 
 // what happends if someone disables cookies in their browser? The refresh token cookie won't be set, and the user won't be able to refresh their session automatically.
 // In such cases, the client application should handle the absence of the refresh token and prompt the user to log in again.
