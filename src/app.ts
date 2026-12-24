@@ -6,6 +6,8 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import cors from 'cors';
 import { env } from './config/env.js';
 import { rateLimit } from 'express-rate-limit';
+import { RedisStore, type RedisReply } from 'rate-limit-redis';
+import { cacheRedis, waitUntilReady } from './lib/redis.js';
 import { AppError } from './errors/app-error.js';
 import { logger } from './lib/logger.js';
 import helmet from 'helmet';
@@ -15,6 +17,7 @@ import inventoryRouter from './modules/inventory/inventory.routes.js';
 import { deprecated } from './middleware/deprecated.js';
 import { API_V1 } from './lib/api-version.js';
 import { createDocsRouter } from './openapi/docs.router.js';
+import { checkDatabase, checkRedis } from './lib/health.js';
 
 // create an Express application instance
 export const createApp = () => {
@@ -52,7 +55,7 @@ export const createApp = () => {
       origin: env.CORS_ORIGIN, // exact origins, never '*' with credentials
       credentials: true, // needed for the refresh cookie and Authorization header
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'], // allowed HTTP methods. Why not 'OPTIONS'? Because CORS preflight requests are handled automatically by the cors middleware.
-      allowedHeaders: ['Content-Type', 'Authorization'], // allowed HTTP headers in CORS requests
+      allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'], // allowed HTTP headers in CORS requests
       maxAge: 900, // cache preflight results for 10 minutes
     }),
   );
@@ -74,6 +77,24 @@ export const createApp = () => {
       },
       logger: logger,
       retryAfter: 30, // Retry after 30 seconds
+      // what this does is configure the rate limiter to use Redis as the backend store. The RedisStore will use the provided cacheRedis instance to execute Redis commands for storing and retrieving rate limit data.
+      // what is beneficial here is that using Redis as the backend store allows the rate limiter to work across multiple instances of the application, providing a centralized rate limiting mechanism.
+      // what will happen if there's no centralized rate limiting mechanism
+      // is that each instance of the application will enforce rate limits independently, potentially allowing a client to exceed the intended global rate limit by making requests to different instances.
+      // how it will be stored in Redis is as keys with the specified prefix, and the rate limit data will be associated with each key.
+      // For example, a key might look like 'rate-limit:127.0.0.1' with the value storing the count and expiration for that IP address.
+      store: new RedisStore({
+        prefix: 'rate-limit:', // optional prefix for Redis keys
+
+        // The RedisStore internally calls this function whenever it needs to execute a Redis command for rate limiting purposes. It will pass the command and its arguments to this function, which then uses the provided cacheRedis instance to execute the command.
+        // waits briefly for the connection, because the store loads its Lua script at startup before Redis is ready
+        sendCommand: async (command: string, ...args: string[]) => {
+          await waitUntilReady(cacheRedis);
+          return cacheRedis.call(command, ...args) as Promise<RedisReply>;
+        },
+      }),
+      // If Redis is down, let the request through instead of returning a 500
+      passOnStoreError: true,
     }),
   );
 
@@ -104,9 +125,18 @@ export const createApp = () => {
   app.use(`${API_V1}/orders`, ordersRouter);
   app.use(`${API_V1}/products`, productsRouter);
   app.use(`${API_V1}/inventory`, inventoryRouter);
+
   // Define a simple health check endpoint to verify that the application is running correctly
   app.get('/health/live', (_req, res) => {
     res.status(200).json({ status: 'ok' });
+  });
+
+  // Define a readiness check endpoint to verify that the application is ready to handle requests
+  app.get('/health/ready', async (_req, res) => {
+    const dbStatus = await checkDatabase();
+    const redisStatus = await checkRedis();
+    const status = dbStatus === 'up' && redisStatus === 'up' ? 'ok' : 'error';
+    res.status(status === 'ok' ? 200 : 503).json({ status, db: dbStatus, redis: redisStatus });
   });
 
   // API docs are for non-production only. In production these paths fall through to the 404 handler.

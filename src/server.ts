@@ -2,6 +2,8 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { pool } from './db/client.js';
 import { logger } from './lib/logger.js';
+import { closeRedis } from './lib/redis.js';
+import { shutdownTelemetry } from './instrumentation.js';
 
 // Maximum time to wait for in-flight requests and cleanup before forcing exit
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -44,26 +46,40 @@ const shutdown = (signal: NodeJS.Signals) => {
   }, SHUTDOWN_TIMEOUT_MS);
   forceExit.unref();
 
-  // Stop accepting new connections. The callback runs after in-flight requests finish.
-  server.close((error) => {
-    if (error) {
-      logger.error({ error }, 'Error occurred while closing the server');
-    }
-    clearTimeout(forceExit);
-    pool
-      .end()
-      .then(() => {
-        logger.info('Database pool closed successfully');
-        process.exit(error ? 1 : 0);
-      })
-      .catch((poolError: unknown) => {
-        logger.error({ err: poolError }, 'Error occurred while closing the database pool');
-        process.exit(1);
+  // Ordered cleanup: stop HTTP first, then the database pool, then Redis, then flush telemetry.
+  // Each step waits for the previous one, so no dependency is closed while requests still use it.
+  const cleanup = async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve();
       });
-  });
-  // Close idle keep-alive sockets so server.close() does not wait for them
-  server.closeIdleConnections();
+      // Close idle keep-alive sockets so server.close() does not wait for them
+      server.closeIdleConnections();
+    });
+    logger.info('HTTP server closed');
+    await pool.end();
+    logger.info('Database pool closed successfully');
+    await closeRedis();
+    logger.info('Redis connection closed successfully');
+    await shutdownTelemetry();
+  };
+
+  cleanup()
+    .then(() => {
+      clearTimeout(forceExit);
+      process.exit(0);
+    })
+    .catch((err: unknown) => {
+      logger.error({ err }, 'Error occurred during graceful shutdown');
+      clearTimeout(forceExit);
+      process.exit(1);
+    });
 };
 
+// what is SIGINT and SIGTERM
+// SIGINT is the signal sent when you press Ctrl+C in the terminal to interrupt the process.
+// SIGTERM is the signal sent to request the termination of the process. who sends it ?
+// It is typically sent by the operating system or a process manager to gracefully terminate the process.
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
