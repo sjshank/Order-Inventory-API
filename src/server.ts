@@ -23,7 +23,7 @@ const app = createApp();
 // Log a message indicating that the server is running successfully
 // Handle server errors and exit the process if the server fails to start
 const server = app.listen(env.PORT, () => {
-  console.log(`Server is running on port ${String(env.PORT)}`);
+  console.info(`Server is running on port ${String(env.PORT)}`);
 });
 
 // Set server timeouts for headers and requests to improve reliability and prevent hanging connections
