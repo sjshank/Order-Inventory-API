@@ -53,7 +53,7 @@ jobs:
 
         # what this step does: scan the built container image for critical or high severity vulnerabilities using Trivy. The scan will block the pipeline if any fixable vulnerabilities are found.
       - name: Trivy scan (blocks on critical or high, fixable CVEs)
-        uses: aquasecurity/trivy-action@v0.28.0
+        uses: aquasecurity/setup-trivy@e07451d2e059ed86c2870430ea286b3a9e0bf241
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:scanner
           severity: CRITICAL,HIGH
