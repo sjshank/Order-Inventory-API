@@ -2,7 +2,7 @@ import { NodeSDK } from '@opentelemetry/sdk-node';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
-import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
+import { PeriodicExportingMetricReader, type IMetricReader } from '@opentelemetry/sdk-metrics';
 
 // Explain: This file sets up OpenTelemetry instrumentation for the application.
 // It configures tracing and metrics exporters to send telemetry data to an OTLP collector.
@@ -21,7 +21,7 @@ const sdk = endpoint
           exporter: new OTLPMetricExporter(),
           exportIntervalMillis: 15_000,
         }),
-      ],
+      ] as IMetricReader[],
       instrumentations: [
         getNodeAutoInstrumentations({
           // File system spans are noisy and rarely useful for an API.

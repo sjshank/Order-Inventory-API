@@ -15,7 +15,8 @@ import ordersRouter from './modules/orders/orders.routes.js';
 import productsRouter from './modules/products/products.routes.js';
 import inventoryRouter from './modules/inventory/inventory.routes.js';
 import { deprecated } from './middleware/deprecated.js';
-import { API_V1 } from './lib/api-version.js';
+import { API_V1, API_V2 } from './lib/api-version.js';
+import { entraOrdersRouter } from './modules/entra/entra.routes.js';
 import { createDocsRouter } from './openapi/docs.router.js';
 import { checkDatabase, checkRedis } from './lib/health.js';
 
@@ -55,7 +56,9 @@ export const createApp = () => {
       origin: env.CORS_ORIGIN, // exact origins, never '*' with credentials
       credentials: true, // needed for the refresh cookie and Authorization header
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH'], // allowed HTTP methods. Why not 'OPTIONS'? Because CORS preflight requests are handled automatically by the cors middleware.
-      allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'], // allowed HTTP headers in CORS requests
+      allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'traceparent'], // allowed HTTP headers in CORS requests
+      // Idempotency-Key is used to prevent duplicate requests in case of retries
+      // traceparent is used for distributed tracing to track requests across different services
       maxAge: 900, // cache preflight results for 10 minutes
     }),
   );
@@ -125,6 +128,11 @@ export const createApp = () => {
   app.use(`${API_V1}/orders`, ordersRouter);
   app.use(`${API_V1}/products`, productsRouter);
   app.use(`${API_V1}/inventory`, inventoryRouter);
+
+  // Entra-protected routes exist only when the feature flag is on, so the flag-off app is unchanged.
+  if (env.ENTRA_AUTH_ENABLED) {
+    app.use(`${API_V2}/orders`, entraOrdersRouter);
+  }
 
   // Define a simple health check endpoint to verify that the application is running correctly
   app.get('/health/live', (_req, res) => {
