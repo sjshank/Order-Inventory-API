@@ -1,0 +1,101 @@
+name: order-inventory-api
+
+services:
+  # what we are doing under db service: setting up Postgres with environment variables, ports, volumes, healthcheck, and restart policy
+  # what we are doing under volumes section: defining a named volume for Postgres data persistence
+  # healthCheck section defines how Docker will check if the Postgres container is healthy
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      # port mapping for Postgres container
+      # maps the host machine's DB_PORT to the container's 5432 port
+    ports:
+      - '127.0.0.1:${DB_PORT}:5432'
+    # volume mapping for Postgres data persistence outside the container
+    volumes:
+      - orders-pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB} -h localhost']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # what we are doing under redis service: setting up Redis with append-only mode, volumes for data persistence, healthcheck, and restart policy
+  redis:
+    image: redis:8
+    ports:
+      - '127.0.0.1:${REDIS_PORT}:6379'
+    # command to start Redis with append-only mode enabled
+    # append-only mode ensures that Redis will persist data to disk by appending write operations to a log file
+    command: ['redis-server', '--appendonly', 'yes']
+    # volume mapping for Redis data persistence outside the container
+    volumes:
+      - orders-redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # what we are doing under migrate service: building the migrate target from Dockerfile, setting environment variables, and ensuring it runs only after the db service is healthy
+  migrate:
+    build:
+      # context specifies the build context for the Dockerfile, usually the root of the project
+      context: .
+      target: migrate # this target specifies the stage in the Dockerfile to build for the migrate service
+    env_file: .env # specifying the environment file to load environment variables from the .env file. How about in prod? You might want to use a different env file or environment variables directly. Example: env_file: .env.prod
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    depends_on:
+      # specifying that the migrate service depends on the db service being healthy
+      db:
+        condition: service_healthy
+    # restart policy for the migrate service, set to 'no' to prevent automatic restarts
+    restart: 'no'
+
+  # what we are doing under api service: building the runtime target from Dockerfile, setting environment variables, exposing ports, setting security options, and defining dependencies and restart policy
+  api:
+    build:
+      context: .
+      target: runtime # this target specifies the stage in the Dockerfile to build for the api service
+    image: order-inventory-api:latest # specifying the image name and tag for the api service
+    env_file: .env # specifying the environment file to load environment variables from the .env file. How about in prod? You might want to use a different env file or environment variables directly. Example: env_file: .env.prod
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379
+    ports:
+      - '127.0.0.1:3000:3000'
+    # why init: setting init to true ensures that a minimal init process is run as PID 1 inside the container, which helps with proper signal handling and reaping zombie processes. Unable to understand? Think of it as a lightweight init system for the container.
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        # why condition: service_completed_successfully: ensures that the api service waits for the migrate service to complete successfully before starting. This is important to make sure that database migrations are applied before the API starts.
+        condition: service_completed_successfully
+    # why read_only: setting read_only to true ensures that the container's filesystem is mounted as read-only, enhancing security by preventing accidental or malicious modifications to the filesystem. Is it mandatory? Not always, but it is a good security practice.
+    read_only: true
+    # why tmpfs: mounting /tmp as tmpfs ensures that temporary files are stored in memory rather than on disk, which can improve performance and security. mandatory? Not always, but it is a good practice for sensitive or temporary data. Where are we generating temporary files in app? Typically, temporary files are generated during file uploads, caching, or processing tasks that require temporary storage.
+    tmpfs:
+      - /tmp
+    # why security_opt: setting no-new-privileges ensures that the container and its processes cannot gain new privileges, enhancing security. Is it mandatory? Not always, but it is a good security practice.
+    security_opt:
+      - no-new-privileges:true
+    # why cap_drop: dropping all capabilities ensures that the container runs with minimal privileges, enhancing security. Is it mandatory? Not always, but it is a good security practice. Where are capabilities used in the app? Typically, capabilities are used for performing privileged operations, which we want to avoid in a containerized environment.
+    cap_drop:
+      - ALL
+    # why stop_grace_period: setting a stop grace period ensures that the container has enough time to gracefully shut down before being forcefully killed. This is important for services that need to clean up resources or finish ongoing tasks. Is it mandatory? Not always, but it is a good practice for graceful shutdowns.
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+volumes:
+  orders-pgdata:
+  orders-redisdata:

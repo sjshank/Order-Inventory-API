@@ -5,6 +5,14 @@ import { logger } from './lib/logger.js';
 import { closeRedis } from './lib/redis.js';
 import { shutdownTelemetry } from './instrumentation.js';
 
+// What we are doing here in this file ?
+// We are setting up and starting the Express server, configuring timeouts, handling server errors,
+// and implementing a graceful shutdown procedure for the server, database pool, Redis, and telemetry.
+// how graceful shutdown is implemented in this server.
+// It listens for termination signals (SIGINT and SIGTERM), stops accepting new connections,
+// waits for in-flight requests to finish, closes the database pool, Redis connection, and telemetry,
+// and forces exit if cleanup takes too long.
+
 // Maximum time to wait for in-flight requests and cleanup before forcing exit
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -49,6 +57,7 @@ const shutdown = (signal: NodeJS.Signals) => {
   // Ordered cleanup: stop HTTP first, then the database pool, then Redis, then flush telemetry.
   // Each step waits for the previous one, so no dependency is closed while requests still use it.
   const cleanup = async () => {
+    // is this waiting for all in-flight requests to finish before closing the server? Yes, server.close() ensures that no new connections are accepted and waits for existing connections to complete.
     await new Promise<void>((resolve, reject) => {
       server.close((error) => {
         if (error) reject(error);
