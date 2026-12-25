@@ -3,8 +3,8 @@
 FROM node:26-bookworm-slim AS base
 # Set up environment for pnpm and working directory
 # why we set PNPM_HOME and update PATH: to ensure pnpm is available globally and can be used in subsequent steps
-ENV PNPM_HOME=/pnpm \
-    PATH=$PNPM_HOME:$PATH \
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH \
     CI=true
 # why npm install -g pnpm: to install a specific version of pnpm globally so that it can be used in subsequent steps
 RUN npm install -g pnpm@12.30.1 
