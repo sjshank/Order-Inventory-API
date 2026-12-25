@@ -18,6 +18,7 @@ import {
   unique,
   uuid,
   varchar,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 // The primaryId function generates a UUIDv7 primary key column for tables. It ensures that the primary key is time-ordered and index-friendly.
@@ -104,6 +105,8 @@ export const orders = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
+    // Warehouse that owns the order. Nullable: orders placed before warehouse scoping existed have no warehouse.
+    warehouseId: uuid('warehouse_id'),
     status: orderStatus('status').notNull().default('pending'),
     totalCents: integer('total_cents').notNull(),
     ...auditColumns(),
@@ -114,6 +117,8 @@ export const orders = pgTable(
     // Index to optimize queries filtering by user ID and creation date.
     // The index is defined below to improve query performance for common queries filtering by user ID and creation date.
     index('orders_user_created_idx').on(t.userId, t.createdAt),
+    // Index for warehouse-scoped order lists, newest first.
+    index('orders_warehouse_created_idx').on(t.warehouseId, t.createdAt),
   ],
 );
 
@@ -225,4 +230,23 @@ export const outboxEvents = pgTable(
       .on(t.createdAt)
       .where(sql`${t.publishedAt} IS NULL`),
   ],
+);
+
+// The Entra identities table stores information about users authenticated via Entra.
+// Each entry is uniquely identified by the combination of tenant ID and object ID.
+// The warehouse ID links the identity to a specific warehouse, if applicable.
+// The createdAt timestamp records when the identity was added to the system.
+// why we need this table?
+// This table is necessary to keep track of Entra-authenticated users and their association with warehouses.
+// It allows the system to efficiently manage and query user identities, enforce uniqueness, and maintain a record of when identities were added.
+export const entraIdentities = pgTable(
+  'entra_identities',
+  {
+    id: primaryId(),
+    tenantId: varchar('tenant_id', { length: 64 }).notNull(),
+    objectId: varchar('object_id', { length: 64 }).notNull(),
+    warehouseId: uuid('warehouse_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('entra_identities_tid_oid_uq').on(t.tenantId, t.objectId)],
 );

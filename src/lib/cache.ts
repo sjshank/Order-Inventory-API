@@ -39,3 +39,12 @@ export const setCache = async (key: string, value: unknown, ttlSeconds?: number)
     logger.warn({ err, key }, `Error setting cache for key ${key}:`);
   }
 };
+
+// Removes a cache key so the next read goes back to the source of truth. Errors are logged, not thrown, matching getCache and setCache.
+export const deleteCache = async (key: string): Promise<void> => {
+  try {
+    await cacheRedis.del(key);
+  } catch (err) {
+    logger.warn({ err, key }, `Error deleting cache for key ${key}:`);
+  }
+};
