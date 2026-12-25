@@ -1,0 +1,138 @@
+# explain in details about the container pipeline workflow
+# This workflow builds and pushes container images for the repository.
+# It triggers on pushes and pull requests targeting the main branch. Pull requests build, scan, and smoke-test the image only; registry steps are skipped.
+# The workflow includes steps for building the container image, scanning it for vulnerabilities using Trivy,
+# performing a smoke test to check the container's liveness, logging into the container registry,
+# generating metadata for the image, and finally pushing the image to the registry if all checks pass.
+
+name: Container Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build and Push Container
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # permission to read repository contents
+      packages: write # permission to push container images
+      id-token: write # permission to authenticate with container registry
+      attestations: write # permission to create attestations for the container
+    env:
+      REGISTRY: ghcr.io
+
+    steps:
+      - uses: actions/checkout@v7
+      # GHCR requires lowercase repository names; GITHUB_REPOSITORY can contain uppercase letters.
+      - name: Set lowercase image name
+        run: echo "IMAGE_NAME=$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+
+      # what this step does: build the container image for the scanner target and load it into the local Docker cache. Why load it? Because subsequent steps may need to use the image locally without pushing it to the registry immediately.
+      - name: Build for scanner
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          load: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:scanner
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+        # what this step does: scan the built container image for critical or high severity vulnerabilities using Trivy. The scan will block the pipeline if any fixable vulnerabilities are found.
+      - name: Trivy scan (blocks on critical or high, fixable CVEs)
+        uses: aquasecurity/setup-trivy@e07451d2e059ed86c2870430ea286b3a9e0bf241
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:scanner
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: 1
+
+      - name: Smoke test (liveness needs no database)
+        # Config validation runs at startup, so placeholder values are required.
+        # The JWT key pair is generated per run and never stored.
+        run: |
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$RUNNER_TEMP/jwt-private.pem"
+          openssl pkey -in "$RUNNER_TEMP/jwt-private.pem" -pubout -out "$RUNNER_TEMP/jwt-public.pem"
+
+          docker run -d --name smoke -p 3000:3000 \
+            -e NODE_ENV=production \
+            -e DATABASE_URL=postgres://smoke:smoke@127.0.0.1:1/smoke \
+            -e REDIS_URL=redis://127.0.0.1:1 \
+            -e CORS_ORIGIN=http://localhost:3000 \
+            -e JWT_PRIVATE_KEY="$(base64 -w0 "$RUNNER_TEMP/jwt-private.pem")" \
+            -e JWT_PUBLIC_KEY="$(base64 -w0 "$RUNNER_TEMP/jwt-public.pem")" \
+            "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:scanner"
+
+          for attempt in {1..20}; do
+            if curl --fail --silent --show-error http://127.0.0.1:3000/health/live; then
+              exit 0
+            fi
+            sleep 1
+          done
+
+          docker logs smoke
+          exit 1
+
+      - name: Remove smoke container
+        if: always()
+        run: docker rm -f smoke >/dev/null 2>&1 || true
+
+      - name: Login to registry
+        uses: docker/login-action@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=sha
+      - id: push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: runtime
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+
+      - name: Install cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@v3
+
+      # Keyless signing: the OIDC token from id-token: write identifies this workflow. Signing by digest keeps the signature tied to the exact image.
+      - name: Sign image with cosign
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE_DIGEST_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "$IMAGE_DIGEST_REF"
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
